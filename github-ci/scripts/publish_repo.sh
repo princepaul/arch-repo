@@ -96,6 +96,14 @@ if [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$BRANCH" ]]; then
     git checkout -B "$BRANCH"
 fi
 
+# ---- 1b. Git LFS setup for large package files ----
+# GitHub rejects individual files > 100 MB over plain git. Git LFS stores
+# small pointer files in git and the real binaries in LFS storage, so the
+# push succeeds even for multi-100 MB packages like opencadstudio-bin.
+git lfs install --local >/dev/null 2>&1 || true
+git lfs track "*.pkg.tar.zst" >/dev/null 2>&1 || true
+# Ensure .gitattributes (created/updated by `git lfs track`) is staged.
+
 # ---- 2. Replace superseded versions of the built pkgbases ----
 declare -A bases_seen=()
 declare -A new_names=()
