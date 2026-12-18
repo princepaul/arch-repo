@@ -1,4 +1,7 @@
 # Maintainer: pineappletoad (adapted for princepaul/arch-repo CI)
+# Prebuilt AppImage bundle from the upstream release: the whole extracted
+# AppDir goes to /opt (it resolves its plugins and resources relative to the
+# executable), /usr/bin/opencadstudio is the launcher symlink.
 pkgname=opencadstudio-bin
 pkgver=2026.51
 pkgrel=1
@@ -6,27 +9,42 @@ pkgdesc="A CAD application built with Rust — 2D/3D drawing, DWG/DXF support, a
 arch=('x86_64')
 url="https://github.com/HakanSeven12/OpenCADStudio"
 license=('GPL-3.0-only')
-depends=('fuse2' 'glibc' 'gcc-libs' 'wayland' 'xdg-desktop-portal')
-options=(!strip !debug !lto)
-source=("${pkgname}-${pkgver}-x86_64.AppImage::https://github.com/HakanSeven12/OpenCADStudio/releases/download/v${pkgver}/OpenCADStudio-v${pkgver}-linux-x86_64.AppImage")
-sha256sums=('c726cb9587d388fc4f2cbaf5fe4072a17811d7ad29727130fc350126450f45c2')
+depends=('glibc' 'gcc-libs' 'hicolor-icon-theme')
+provides=('opencadstudio')
+conflicts=('opencadstudio')
+makedepends=('squashfs-tools')
+options=('!strip' '!debug')
+
+source=("OpenCADStudio-v${pkgver}-linux-x86_64.AppImage::${url}/releases/download/v${pkgver}/OpenCADStudio-v${pkgver}-linux-x86_64.AppImage"
+        "LICENSE::${url}/raw/v${pkgver}/LICENSE")
+sha256sums=('c726cb9587d388fc4f2cbaf5fe4072a17811d7ad29727130fc350126450f45c2'
+            '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
+
+prepare() {
+  chmod +x "OpenCADStudio-v${pkgver}-linux-x86_64.AppImage"
+  "./OpenCADStudio-v${pkgver}-linux-x86_64.AppImage" --appimage-extract >/dev/null 2>&1
+}
 
 package() {
-  # Install the prebuilt AppImage as the application binary.
-  install -Dm755 "${pkgname}-${pkgver}-x86_64.AppImage" \
-    "${pkgdir}/usr/bin/opencadstudio"
+  install -d "${pkgdir}/opt/${pkgname}"
+  cp -a "${srcdir}/squashfs-root/." "${pkgdir}/opt/${pkgname}/"
+  # the AppDir carries empty icon/pixmap/lib stubs; pacman does not need them
+  find "${pkgdir}/opt/${pkgname}" -type d -empty -delete
 
-  # Desktop entry (AppImage needs fuse2 at runtime, declared in depends).
-  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/${pkgname}.desktop" <<'EOF'
-[Desktop Entry]
-Name=OpenCADStudio
-GenericName=CAD Application
-Comment=A CAD application for 2D/3D drawing and design
-Exec=opencadstudio %F
-Terminal=false
-Type=Application
-Categories=Graphics;Engineering;2DGraphics;3DGraphics;
-MimeType=image/vnd.dwg;image/vnd.dxf;image/dxf;
-StartupWMClass=io.github.HakanSeven12.OpenCadStudio
-EOF
+  install -d "${pkgdir}/usr/bin"
+  ln -s "/opt/${pkgname}/usr/bin/OpenCADStudio" "${pkgdir}/usr/bin/opencadstudio"
+
+  # desktop entry: use the launcher name, not the internal AppRun target
+  install -Dm644 "${srcdir}/squashfs-root/io.github.HakanSeven12.OpenCadStudio.desktop" \
+      "${pkgdir}/usr/share/applications/io.github.HakanSeven12.OpenCadStudio.desktop"
+  sed -i 's|^Exec=OpenCADStudio|Exec=opencadstudio|' \
+      "${pkgdir}/usr/share/applications/io.github.HakanSeven12.OpenCadStudio.desktop"
+
+  # icons shipped inside the AppDir
+  local _icon
+  while IFS= read -r -d '' _icon; do
+      install -Dm644 "${_icon}" "${pkgdir}/usr/share/icons/${_icon#${srcdir}/squashfs-root/usr/share/icons/}"
+  done < <(find "${srcdir}/squashfs-root/usr/share/icons" -type f -print0)
+
+  install -Dm644 "${srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

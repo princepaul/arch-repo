@@ -69,18 +69,23 @@ fi
 work="${LOCAL_REPO_DIR:-}"
 if [[ -z "$work" ]]; then
     [[ -n "${GH_TOKEN:-}" && -n "${GH_REPO:-}" ]] || { echo "GH_TOKEN/GH_REPO not set and no LOCAL_REPO_DIR given" >&2; exit 1; }
-    # Clone anonymously: the repo is public, and the read side needs no
-    # credentials. Auth is applied per-push (below) via a one-shot header so
-    # the token is never written to disk in the clone's .git/config.
+    # Auth per-command via header: the token is never written to disk in the
+    # clone's .git/config. Auth is needed so `git lfs pull` (below) can
+    # download actual LFS binary content (not just pointer files).
+    AUTH="$(printf 'x-access-token:%s' "${GH_TOKEN:-}" | base64 -w0)"
+    git_clone="git -c \"http.extraHeader=Authorization: Basic $AUTH\" clone"
     anon="https://github.com/${GH_REPO}.git"
     work="$(mktemp -d)"
     git_branch_exists="$(git ls-remote --heads "$anon" "$BRANCH" | head -n1 || true)"
     if [[ -n "$git_branch_exists" ]]; then
-        git clone --branch "$BRANCH" --single-branch --depth 1 "$anon" "$work"
+        # Don't use --depth 1: git LFS materialization works reliably with a
+        # full clone. Shallow clones leave LFS pointer files in place of
+        # actual binaries, so bsdtar cannot read existing package archives.
+        $git_clone --branch "$BRANCH" --single-branch "$anon" "$work"
     else
         # First publication: create the branch from the default branch,
         # then wipe it.
-        git clone --depth 1 "$anon" "$work"
+        $git_clone --depth 1 "$anon" "$work"
         ( cd "$work" \
             && git checkout --orphan "$BRANCH" \
             && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + )
@@ -95,6 +100,12 @@ cd "$work"
 if [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$BRANCH" ]]; then
     git checkout -B "$BRANCH"
 fi
+
+# Materialize LFS pointers so bsdtar can read existing package archives
+# (e.g. to compute pkgbase for the stray-package guard and superseded
+# version removal). Without this, existing *.pkg.tar.zst on the branch are
+# just 132-byte LFS pointer files.
+git lfs pull 2>/dev/null || true
 
 # ---- 1b. Git LFS setup for large package files ----
 # GitHub rejects individual files > 100 MB over plain git. Git LFS stores
