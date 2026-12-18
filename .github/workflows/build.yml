@@ -130,7 +130,7 @@ jobs:
                 cat /etc/pacman.conf
             } > /tmp/pacman.conf.new
             mv /tmp/pacman.conf.new /etc/pacman.conf
-            pacman -Syu --noconfirm git git-lfs sudo github-cli zstd
+            pacman -Syu --noconfirm git sudo github-cli zstd
             # Install glib2-devel for glib-mkenums and other GLib build tools
             pacman -S --noconfirm --needed glib2-devel
             # Install all [prince] packages so makepkg --syncdeps finds them
