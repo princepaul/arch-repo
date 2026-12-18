@@ -73,7 +73,6 @@ if [[ -z "$work" ]]; then
     # clone's .git/config. Auth is needed so `git lfs pull` (below) can
     # download actual LFS binary content (not just pointer files).
     AUTH="$(printf 'x-access-token:%s' "${GH_TOKEN:-}" | base64 -w0)"
-    git_clone="git -c \"http.extraHeader=Authorization: Basic $AUTH\" clone"
     anon="https://github.com/${GH_REPO}.git"
     work="$(mktemp -d)"
     git_branch_exists="$(git ls-remote --heads "$anon" "$BRANCH" | head -n1 || true)"
@@ -81,11 +80,13 @@ if [[ -z "$work" ]]; then
         # Don't use --depth 1: git LFS materialization works reliably with a
         # full clone. Shallow clones leave LFS pointer files in place of
         # actual binaries, so bsdtar cannot read existing package archives.
-        $git_clone --branch "$BRANCH" --single-branch "$anon" "$work"
+        git -c "http.extraHeader=Authorization: Basic $AUTH" \
+            clone --branch "$BRANCH" --single-branch "$anon" "$work"
     else
         # First publication: create the branch from the default branch,
         # then wipe it.
-        $git_clone --depth 1 "$anon" "$work"
+        git -c "http.extraHeader=Authorization: Basic $AUTH" \
+            clone --depth 1 "$anon" "$work"
         ( cd "$work" \
             && git checkout --orphan "$BRANCH" \
             && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + )
